@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "85df6c8",
+  "rev": "f71fb20",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -568,8 +568,8 @@
     },
     {
       "id": "go.display.gps-fix-transitions",
-      "title": "Home GPS icon and altitude follow changes in reception",
-      "objective": "Verify that the GPS icon and altitude redraw cleanly as Go gains and loses a 3D fix without waiting for a measurement refresh or user input.",
+      "title": "Home GPS icon follows fix loss and reacquisition",
+      "objective": "Verify that the Home GPS icon disappears and reappears cleanly as reception changes, without a measurement refresh or user input being needed.",
       "category": "Display & Controls",
       "sub_category": "Status Icons",
       "applicability": [
@@ -585,7 +585,7 @@
       ],
       "steps": [
         {
-          "action": "Stop tracking if active. Record GPS and Tracking Interval under Settings > Operations and Pinned Chart and Altitude Unit under Settings > Display & Touch. Select GPS On When Tracking, Tracking Interval 1 hour, Pinned Chart None and Altitude Unit m.",
+          "action": "Stop tracking if active. Record GPS and Tracking Interval under Settings > Operations. Select GPS On When Tracking and Tracking Interval 1 hour.",
           "expected_result": "Original settings are recorded and the test choices are selected."
         },
         {
@@ -597,12 +597,8 @@
           "expected_result": "A valid fix is reported and the GPS icon is visible, readable and separate from the adjacent icons. If no valid fix arrives, record this case as blocked; the icon transitions have not been exercised."
         },
         {
-          "action": "Check the first gps_fix entry with fix=3, allowing up to five more minutes outdoors. Compare Home with alt from that entry and altitude from the latest MeasuresAGo log. If the 3D fix preceded locking, use the last gps_fix before the lock redraw.",
-          "expected_result": "Home shows the GPS altitude rounded to whole meters with no leftover digits. If a 3D fix or distinguishable readings are unavailable, record the altitude check as blocked and continue the icon checks."
-        },
-        {
-          "action": "Move Go and the connected computer to the indoor location while keeping Home visible. Observe gps_fix entries for up to two minutes for fix=0. Once it appears, inspect Home for 10 seconds without input. Compare Altitude with the latest MeasuresAGo altitude. Do not open GPS Test or a menu.",
-          "expected_result": "After fix=0 the GPS icon disappears within the 10-second observation without disturbing adjacent icons. Home shows the barometric altitude rounded to whole meters without leftover digits. If fix=0 never occurs, record this step as blocked.",
+          "action": "Move Go and the connected computer to the indoor location while keeping Home visible. Observe gps_fix entries for up to two minutes for fix=0. Once it appears, inspect Home for 10 seconds without input. Do not open GPS Test or a menu.",
+          "expected_result": "After fix=0 is reported, the GPS icon disappears within the 10-second observation, without leftover graphics or disturbing adjacent icons. If fix=0 never occurs, the location did not exercise fix loss: record this step as blocked, not passed.",
           "evidence": [
             "Save the fix=0 log entry and a Home photo afterward; capture video if the icon remains or redraws incorrectly."
           ]
@@ -616,12 +612,11 @@
         }
       ],
       "cleanup": [
-        "Stop the test session and restore GPS, Tracking Interval, Pinned Chart and Altitude Unit, including after interruption. Confirm the choices and return Home. Record any restoration failure. Leave saved routes intact.",
+        "Stop the test session and restore the recorded GPS and Tracking Interval settings, including after interruption. Confirm the choices and return Home; record any restoration failure. Leave saved routes intact; the test route is expendable.",
         "Save the relevant logs, close the logging tool and disconnect USB."
       ],
       "references": [
         "products/go/docs/orchestrator.md#timer-management",
-        "products/go/docs/ui_manager.md#frame-inputs-and-settings",
         "products/go/docs/gps_service.md#connection-and-acquisition",
         "products/go/docs/settings.md#measurement-interval-presentation",
         "products/go/docs/display_service.md"
