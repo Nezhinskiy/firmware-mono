@@ -537,7 +537,7 @@ until the normal update supplies them.
 | `u8g2_font_helvR08_tr` | Grid and chart-header labels, About page info text, Shutdown detail line |
 | `u8g2_font_helvB08_tf` | Grid and chart-header values and units, About page title |
 | `u8g2_font_6x10_tr` | Menu/list row text, logo text |
-| `u8g2_font_siji_t_6x10` | Charging glyph (57914), plug glyph (57410), Wi-Fi glyphs (connected 57419 / disconnected 57879), GPS glyph, clock glyph (0xE016) |
+| `u8g2_font_siji_t_6x10` | Battery levels, charging glyph (57914), plug glyph (57410), Wi-Fi glyphs (connected 57419 / disconnected 57879), GPS glyph, clock glyph (0xE016) |
 | `u8g2_font_open_iconic_all_1x_t` | Lock icon (glyph 0xCA), chart navigation arrows |
 | `u8g2_font_open_iconic_thing_1x_t` | Unlock icon (glyph 0x44) |
 
@@ -552,16 +552,17 @@ header comparison includes both Wi-Fi flags so connection changes repaint it.
 
 ### Status Bar — Battery and Plug Icons
 
-The battery icon sits flush with the right edge of the screen. Its four
-equal bars fill from left to right using the same levels as the mobile apps.
+The battery icon sits flush with the right edge of the screen. Go uses
+the same five percentage ranges as the mobile apps. Each step extends
+the solid fill of the Siji battery glyph two pixels to the right.
 
-| Battery remaining | Level | Filled bars |
+| Battery remaining | Level | Siji glyph |
 |---|---|---|
-| 0–10% | Empty | 0 |
-| 11–30% | Low | 1 |
-| 31–60% | Half | 2 |
-| 61–90% | High | 3 |
-| 91–100% | Full | 4 |
+| 0–10% | Empty | 57932 |
+| 11–30% | Low | 57934 |
+| 31–60% | Half | 57936 |
+| 61–90% | High | 57938 |
+| 91–100% | Full | 57940 |
 
 Active charging replaces the level icon with the charging bolt, even at
 100% during taper or when the percentage is unavailable. Otherwise, the
@@ -570,8 +571,8 @@ An unavailable percentage (`0xFF`) hides both the level and the plug.
 
 The tracking/logging slot sits left of the plug when visible, otherwise left
 of the battery. Adjacent visible bounds have four blank pixels between them,
-matching the other status icons. Layout uses the battery outline width
-or the charging glyph's visible width to preserve that gap. See
+matching the other status icons. Layout uses the visible width of each
+glyph to preserve that gap when the charging bolt appears. See
 [`status_right_layout()`](../main/go_display_geometry.h).
 
 `_is_header_changed()` includes `battery.is_plugged_in` so plug/unplug

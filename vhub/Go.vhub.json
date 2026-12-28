@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "85df6c8",
+  "rev": "c98fdce",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -1061,7 +1061,7 @@
         },
         {
           "action": "Stop tracking if active. Disconnect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
-          "expected_result": "Home shows readings and a half-full battery matching the app. Two equal bars fill the left half of the outline, with a visible gap between them and no charging bolt."
+          "expected_result": "Home shows readings and a half-full battery matching the app. A solid fill extends from the left edge to about the middle of the battery. No charging bolt is visible."
         },
         {
           "action": "Connect USB power and observe Home for up to 10 seconds. Do not press controls, open a menu or shake Go.",
@@ -1269,7 +1269,7 @@
         },
         {
           "action": "Observe for 30 seconds. Confirm the PowerService logs show external power and charge=NotCharging or charge=Done, and inspect the Home icons.",
-          "expected_result": "Home shows four distinct bars inside the battery outline and a plug icon without the charging bolt. The icons are readable and do not overlap. The hollow ring, plug and battery have equal gaps between them."
+          "expected_result": "Home shows a full battery with a narrow white slot at the right terminal. The plug is visible without the charging bolt. The hollow ring, plug and battery are clear, evenly spaced and do not overlap."
         },
         {
           "action": "Disconnect USB and inspect Home for 30 seconds.",

@@ -14,10 +14,6 @@ inline constexpr size_t PHYSICAL_BYTES = ROW_BYTES * PHYSICAL_ROWS;
 inline constexpr uint16_t BODY_Y = 18;
 inline constexpr uint16_t BODY_HEIGHT = 232;
 
-inline constexpr int BATTERY_BODY_WIDTH = 15;
-inline constexpr int BATTERY_TERMINAL_WIDTH = 2;
-inline constexpr int BATTERY_WIDTH = BATTERY_BODY_WIDTH + BATTERY_TERMINAL_WIDTH;
-
 // Battery percentage map to battery icon bars
 constexpr int battery_bars(uint8_t pct) {
   if (pct <= 10) {

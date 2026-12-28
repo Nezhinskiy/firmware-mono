@@ -20,7 +20,7 @@ TEST_CASE("Status battery bars match the mobile app levels") {
 }
 
 TEST_CASE("Status group preserves visible gaps across battery, charging, and plug icons") {
-  for (const int battery_width : {10, go_display_geometry::BATTERY_WIDTH}) {
+  for (const int battery_width : {10, 12}) {
     for (const int plug_width : {0, 8}) {
       CAPTURE(battery_width, plug_width);
       const auto layout =

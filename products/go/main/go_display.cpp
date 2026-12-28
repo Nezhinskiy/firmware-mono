@@ -1000,20 +1000,13 @@ constexpr uint16_t WIFI_GLYPH_DISCONNECTED = 57879; // 0xE217
 // Battery / power glyphs from u8g2_font_siji_t_6x10
 constexpr uint16_t PLUG_GLYPH = 57410;
 constexpr uint16_t BATTERY_GLYPH_CHARGING = 57914;
+constexpr uint16_t BATTERY_GLYPHS[] = {57932, 57934, 57936, 57938, 57940};
 
-void draw_battery_level(u8g2_t *u, int x, uint8_t pct) {
-  constexpr int BODY_H = 9;
-  constexpr int TERMINAL_H = 3;
-  constexpr int BAR_W = 2;
-  constexpr int INSET = 2;
-  constexpr int Y = ELLIPSE_CY - BODY_H / 2;
-  u8g2_DrawFrame(u, x, Y, go_display_geometry::BATTERY_BODY_WIDTH, BODY_H);
-  u8g2_DrawBox(u, x + go_display_geometry::BATTERY_BODY_WIDTH, ELLIPSE_CY - TERMINAL_H / 2,
-               go_display_geometry::BATTERY_TERMINAL_WIDTH, TERMINAL_H);
-  const int bars = go_display_geometry::battery_bars(pct);
-  for (int i = 0; i < bars; ++i) {
-    u8g2_DrawBox(u, x + INSET + i * (BAR_W + 1), Y + INSET, BAR_W, BODY_H - 2 * INSET);
+uint16_t battery_glyph(bool is_charging, uint8_t pct) {
+  if (is_charging) {
+    return BATTERY_GLYPH_CHARGING;
   }
+  return BATTERY_GLYPHS[go_display_geometry::battery_bars(pct)];
 }
 
 // Draw a single grid cell (label in helvR08, value in helvB08).
@@ -1716,12 +1709,13 @@ void DisplayService::_draw_status_bar(const DisplayHeader &header) {
   }
 
   // Right-pinned group, spaced by visible glyph bounds rather than font bearings.
-  const bool show_level = header.battery.pct != 0xFFu && !header.battery.is_charging;
-  const bool plug_visible = show_level && header.battery.is_plugged_in;
+  const bool battery_visible = header.battery.pct != 0xFFu || header.battery.is_charging;
+  const bool plug_visible =
+      battery_visible && header.battery.is_plugged_in && !header.battery.is_charging;
+  const uint16_t battery = battery_glyph(header.battery.is_charging, header.battery.pct);
   u8g2_SetFont(&_u8g2, u8g2_font_siji_t_6x10);
-  const int charging_offset = u8g2_GetXOffsetGlyph(&_u8g2, BATTERY_GLYPH_CHARGING);
-  const int battery_width = header.battery.is_charging ? _u8g2.font_decode.glyph_width
-                                                       : go_display_geometry::BATTERY_WIDTH;
+  const int battery_offset = u8g2_GetXOffsetGlyph(&_u8g2, battery);
+  const int battery_width = _u8g2.font_decode.glyph_width;
   const int plug_offset = u8g2_GetXOffsetGlyph(&_u8g2, PLUG_GLYPH);
   const int plug_width = plug_visible ? _u8g2.font_decode.glyph_width : 0;
   const auto layout = go_display_geometry::status_right_layout(SCREEN_W, battery_width, plug_width,
@@ -1744,14 +1738,11 @@ void DisplayService::_draw_status_bar(const DisplayHeader &header) {
     u8g2_DrawCircle(&_u8g2, track_x, ELLIPSE_CY, TRACKING_RADIUS, U8G2_DRAW_ALL);
   }
 
-  if (header.battery.is_charging) {
-    u8g2_DrawGlyph(&_u8g2, layout.battery_left - charging_offset, STATUS_BASELINE_Y,
-                   BATTERY_GLYPH_CHARGING);
-  } else if (show_level) {
+  if (battery_visible) {
     if (plug_visible) {
       u8g2_DrawGlyph(&_u8g2, layout.plug_left - plug_offset, STATUS_BASELINE_Y + 1, PLUG_GLYPH);
     }
-    draw_battery_level(&_u8g2, layout.battery_left, header.battery.pct);
+    u8g2_DrawGlyph(&_u8g2, layout.battery_left - battery_offset, STATUS_BASELINE_Y, battery);
   }
 
   // Header divider
