@@ -1000,28 +1000,13 @@ constexpr uint16_t WIFI_GLYPH_DISCONNECTED = 57879; // 0xE217
 // Battery / power glyphs from u8g2_font_siji_t_6x10
 constexpr uint16_t PLUG_GLYPH = 57410;
 constexpr uint16_t BATTERY_GLYPH_CHARGING = 57914;
-constexpr uint16_t BATTERY_GLYPH_LVL_0_10 = 57932;
-constexpr uint16_t BATTERY_GLYPH_LVL_10_30 = 57933;
-constexpr uint16_t BATTERY_GLYPH_LVL_30_50 = 57935;
-constexpr uint16_t BATTERY_GLYPH_LVL_50_70 = 57937;
-constexpr uint16_t BATTERY_GLYPH_LVL_70_95 = 57939;
-constexpr uint16_t BATTERY_GLYPH_LVL_95_100 = 57940;
+constexpr uint16_t BATTERY_GLYPHS[] = {57932, 57934, 57936, 57938, 57940};
 
 uint16_t battery_glyph(bool is_charging, uint8_t pct) {
-  if (is_charging)
+  if (is_charging) {
     return BATTERY_GLYPH_CHARGING;
-  const uint8_t v = (pct > 100U) ? 100U : pct;
-  if (v <= 10U)
-    return BATTERY_GLYPH_LVL_0_10;
-  if (v <= 30U)
-    return BATTERY_GLYPH_LVL_10_30;
-  if (v <= 50U)
-    return BATTERY_GLYPH_LVL_30_50;
-  if (v <= 70U)
-    return BATTERY_GLYPH_LVL_50_70;
-  if (v <= 95U)
-    return BATTERY_GLYPH_LVL_70_95;
-  return BATTERY_GLYPH_LVL_95_100;
+  }
+  return BATTERY_GLYPHS[go_display_geometry::battery_bars(pct)];
 }
 
 // Draw a single grid cell (label in helvR08, value in helvB08).

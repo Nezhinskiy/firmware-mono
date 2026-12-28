@@ -14,6 +14,23 @@ inline constexpr size_t PHYSICAL_BYTES = ROW_BYTES * PHYSICAL_ROWS;
 inline constexpr uint16_t BODY_Y = 18;
 inline constexpr uint16_t BODY_HEIGHT = 232;
 
+// Battery percentage map to battery icon bars
+constexpr int battery_bars(uint8_t pct) {
+  if (pct <= 10) {
+    return 0;
+  }
+  if (pct <= 30) {
+    return 1;
+  }
+  if (pct <= 60) {
+    return 2;
+  }
+  if (pct <= 90) {
+    return 3;
+  }
+  return 4;
+}
+
 struct StatusRightLayout {
   int battery_left;
   int plug_left;
