@@ -279,9 +279,10 @@ See [Battery Service](../go_ble_client.md#10-battery-service) for the client con
 and the [shared service](../../../components/airgradient-ble/README.md#battery-service)
 for caller and lifetime requirements.
 
-GPS fix events update the internal GPS cache. Gaining or losing a valid fix
-requests a background display update; coordinate, satellite-count, and 2D/3D
-changes alone do not repaint Home. Rejected submissions use the Home retry path,
+GPS fix events update the internal GPS cache. A change in fix validity or
+[altitude source](ui_manager.md#frame-inputs-and-settings) requests a background
+display update. Changes to coordinates, satellite count or altitude alone
+do not repaint Home. Rejected submissions use the Home retry path,
 and menu, pairing, and setup suppression still applies. GPS Test continues to
 refresh on every fix event. GPS events do not refresh or notify BLE Status
 independently; clients poll Status for its GPS fields. See
@@ -1153,7 +1154,7 @@ settings activation, `clear_data()`, `factory_reset()`, `save_tag()`,
 `on_sensor_data()` when no refresh is pending, `on_ble_connected()`,
 `on_ble_disconnected()`,
 `on_ble_auth_complete()`, `on_ble_config_write()` (Set branch),
-`on_gps_fix()` when fix validity changes or time is acquired outside GPS Test,
+`on_gps_fix()` when fix validity or altitude source changes or time is acquired outside GPS Test,
 BLE `SetAiding` when system-time validity changes, `update_charging_feedback()`
 from either BMS polling path,
 snackbar refresh timer in `check_timers()`.

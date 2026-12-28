@@ -318,7 +318,10 @@ DisplayValues UIManager::build_values(const BuildContext &ctx) const {
   v.home.readings.tvoc_raw = ctx.sensor_data.tvoc_nox.tvoc_raw;
   v.home.readings.nox_raw = ctx.sensor_data.tvoc_nox.nox_raw;
   v.home.readings.pressure_hpa = ctx.sensor_data.pressure.pressure;
-  v.home.readings.altitude_m = ctx.sensor_data.pressure.altitude;
+  const auto *gps = ctx.gps_data;
+  v.home.readings.altitude_m = gps != nullptr && use_gps_altitude(*gps)
+                                   ? gps->altitude_m
+                                   : ctx.sensor_data.pressure.altitude;
 
   // --- Header ---
   v.header.battery = ctx.battery;

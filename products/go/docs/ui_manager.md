@@ -87,10 +87,14 @@ borrowed text, chart, and QR data returned by `build_values()`.
 [`BuildContext`](../main/go_ui.h) requires a reference to corrected sensor
 readings. It groups battery and connectivity status, chart history, GPS-test
 timing, accelerometer diagnostics, and current-session tracking status. The
-cached GPS reading is shared by Tracking Status and GPS Test. Sensor, history,
+cached GPS reading is shared by Home, Tracking Status and GPS Test. Sensor, history,
 and GPS inputs are borrowed for the duration of `build_values()`; optional
 inputs default to unavailable data or empty history. Battery and connectivity
 use the same small value types as the display header.
+
+Home and the Altitude chart show GPS altitude only when a 3D fix
+provides a valid altitude. Otherwise they show barometric
+altitude. The chart history remains barometric.
 
 `build_values()` reads temperature units, altitude units, PM display format
 and the pinned chart from UIManager's synchronized settings. The orchestrator
