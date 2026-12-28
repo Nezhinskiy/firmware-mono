@@ -18,16 +18,20 @@ inline constexpr int BATTERY_BODY_WIDTH = 15;
 inline constexpr int BATTERY_TERMINAL_WIDTH = 2;
 inline constexpr int BATTERY_WIDTH = BATTERY_BODY_WIDTH + BATTERY_TERMINAL_WIDTH;
 
-// Match the mobile apps' four bars when a percentage is available.
+// Battery percentage map to battery icon bars
 constexpr int battery_bars(uint8_t pct) {
-  if (pct <= 10)
+  if (pct <= 10) {
     return 0;
-  if (pct <= 30)
+  }
+  if (pct <= 30) {
     return 1;
-  if (pct <= 60)
+  }
+  if (pct <= 60) {
     return 2;
-  if (pct <= 90)
+  }
+  if (pct <= 90) {
     return 3;
+  }
   return 4;
 }
 
