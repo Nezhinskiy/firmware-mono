@@ -537,7 +537,7 @@ until the normal update supplies them.
 | `u8g2_font_helvR08_tr` | Grid and chart-header labels, About page info text, Shutdown detail line |
 | `u8g2_font_helvB08_tf` | Grid and chart-header values and units, About page title |
 | `u8g2_font_6x10_tr` | Menu/list row text, logo text |
-| `u8g2_font_siji_t_6x10` | Battery glyph, plug glyph (57410), Wi-Fi glyphs (connected 57419 / disconnected 57879), GPS glyph, clock glyph (0xE016) |
+| `u8g2_font_siji_t_6x10` | Battery levels, charging glyph (57914), plug glyph (57410), Wi-Fi glyphs (connected 57419 / disconnected 57879), GPS glyph, clock glyph (0xE016) |
 | `u8g2_font_open_iconic_all_1x_t` | Lock icon (glyph 0xCA), chart navigation arrows |
 | `u8g2_font_open_iconic_thing_1x_t` | Unlock icon (glyph 0x44) |
 
@@ -552,24 +552,27 @@ header comparison includes both Wi-Fi flags so connection changes repaint it.
 
 ### Status Bar — Battery and Plug Icons
 
-The battery glyph's visible right edge is pinned to the screen's right edge.
-Three visual states:
+The battery icon sits flush with the right edge of the screen. Go uses
+the same five percentage ranges as the mobile apps. Each step extends
+the solid fill of the Siji battery glyph two pixels to the right.
 
-| State | Icons |
-|---|---|
-| On battery | Battery level glyph only |
-| Charging | Charging bolt glyph (57914) |
-| Plugged, not charging | Plug glyph (57410) + battery level glyph |
+| Battery remaining | Level | Siji glyph |
+|---|---|---|
+| 0–10% | Empty | 57932 |
+| 11–30% | Low | 57934 |
+| 31–60% | Half | 57936 |
+| 61–90% | High | 57938 |
+| 91–100% | Full | 57940 |
 
-The plug icon appears left of the battery glyph when `header.battery` reports
-`is_plugged_in && !is_charging` and a battery percentage is available.
-The bolt may remain at 100% while the charger finishes its taper; percentage
-alone does not select the plug icon.
+Active charging replaces the level icon with the charging bolt, even at
+100% during taper or when the percentage is unavailable. Otherwise, the
+plug appears left of the level icon when external power is present.
+An unavailable percentage (`0xFF`) hides both the level and the plug.
 
 The tracking/logging slot sits left of the plug when visible, otherwise left
 of the battery. Adjacent visible bounds have four blank pixels between them,
-matching the other status icons. Layout uses glyph widths and bearings so
-switching between battery and charging glyphs preserves that gap. See
+matching the other status icons. Layout uses the visible width of each
+glyph to preserve that gap when the charging bolt appears. See
 [`status_right_layout()`](../main/go_display_geometry.h).
 
 `_is_header_changed()` includes `battery.is_plugged_in` so plug/unplug
@@ -646,7 +649,7 @@ fields from cached measurements.
 ## Verification
 
 Host tests cover [refresh policy](../tests/go_display_refresh.tests.cpp),
-[geometry](../tests/go_display_geometry.tests.cpp),
+[geometry and battery levels](../tests/go_display_geometry.tests.cpp),
 [boot frame restoration and timer-wake charts](../tests/go_app.tests.cpp), and
 [text wrapping](../tests/go_text_wrap.tests.cpp). The
 [UI tests](../tests/go_ui.tests.cpp) verify frame values and navigation; the

@@ -3,7 +3,23 @@
 
 #include "go_display_geometry.h"
 
-TEST_CASE("Status group preserves visible gaps across battery, charging, and plug glyphs") {
+TEST_CASE("Status battery bars match the mobile app levels") {
+  using go_display_geometry::battery_bars;
+  CHECK(battery_bars(0) == 0);
+  CHECK(battery_bars(10) == 0);
+  CHECK(battery_bars(11) == 1);
+  CHECK(battery_bars(30) == 1);
+  CHECK(battery_bars(31) == 2);
+  CHECK(battery_bars(50) == 2);
+  CHECK(battery_bars(60) == 2);
+  CHECK(battery_bars(61) == 3);
+  CHECK(battery_bars(90) == 3);
+  CHECK(battery_bars(91) == 4);
+  CHECK(battery_bars(95) == 4);
+  CHECK(battery_bars(100) == 4);
+}
+
+TEST_CASE("Status group preserves visible gaps across battery, charging, and plug icons") {
   for (const int battery_width : {10, 12}) {
     for (const int plug_width : {0, 8}) {
       CAPTURE(battery_width, plug_width);
