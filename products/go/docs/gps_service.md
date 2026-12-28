@@ -1,15 +1,16 @@
 # GPS Service
 
 AirGradient Go uses the TAU1113 receiver for location and time.
-`GpsDriver` handles CASIC commands and NMEA parsing; `GpsService` manages the
-worker, wake deadline, latest fix, clock sync, and `GpsFixUpdate` events.
+`GpsDriver` handles CASIC commands and NMEA parsing. `GpsService` manages
+receiver sleep, acquisition, clock sync and [fix stabilization](#fix-stabilization)
+for tracking.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | [`gps_driver.h`](../main/gps/gps_driver.h) / [`gps_driver.cpp`](../main/gps/gps_driver.cpp) | UART, CASIC commands, NMEA parsing |
-| [`gps_service.h`](../main/gps/gps_service.h) / [`gps_service.cpp`](../main/gps/gps_service.cpp) | Acquisition and sleep maintenance |
+| [`gps_service.h`](../main/gps/gps_service.h) / [`gps_service.cpp`](../main/gps/gps_service.cpp) | Acquisition, fix stabilization, diagnostic mode and sleep maintenance |
 | [`gps_types.h`](../main/gps/gps_types.h) | Data types, invalid sentinels, field validation |
 | [`gps_power_policy.h`](../main/gps/gps_power_policy.h) | Tracking-start reset thresholds |
 
@@ -20,7 +21,7 @@ worker, wake deadline, latest fix, clock sync, and `GpsFixUpdate` events.
 | `AirgradientSerial` | `airgradient-serial` | Injected UART transport |
 | `libnmea-esp32` | `components/libnmea-esp32` | NMEA parsing |
 | `RTOS` | `airgradient-common` | Tasks, notifications, mutexes, retained clock |
-| `Event` | [`go_events.h`](../main/go_events.h) | Posts `GpsFixUpdate` to the orchestrator |
+| `Event` | [`go_events.h`](../main/go_events.h) | Delivers tracking fixes, diagnostic fixes and clock sync to the orchestrator |
 
 ## Public API
 
@@ -33,8 +34,9 @@ worker, wake deadline, latest fix, clock sync, and `GpsFixUpdate` events.
 | `request_sleep(duration_ms)` | Stop the worker and send one sleep command; an existing sleep interval is not replaced |
 | `sleep_remaining_ms()` | Expected remaining sleep duration, or zero |
 | `sleep_deadline_ms()` | Absolute retained-clock deadline for RTC persistence, or zero if unscheduled |
-| `get_latest_fix()` | Return the mutex-protected fix snapshot |
-| `set_posting_interval_ms(ms)` | Change event cadence |
+| `get_latest_fix()` | Copy the filtered tracking snapshot, even during GPS Test |
+| `set_diagnostic_mode(enabled)` | Switch event output between normal tracking and [GPS Test](#diagnostic-mode) |
+| `set_posting_interval_ms(ms)` | Change the normal posting interval |
 | `set_aiding_data(data)` | Queue approximate position/time for A-GNSS injection |
 
 `start()` leaves an already-running worker unchanged. Job requests never create
@@ -50,7 +52,7 @@ and aiding-data updates use mutex-protected copies.
 | `Config::baud_rate` | `115200` | Baud used for active acquisition |
 | `Config::expected_baud` | `9600` | First baud tried when connecting |
 | `Config::wake_deadline_ms` | `0` | Restore a scheduled wake from `RtcAppState` |
-| `Config::posting_interval_ms` | `5000` | Fix event interval |
+| `Config::posting_interval_ms` | `5000` | Normal interval between periodic fix events |
 | `Config::task_stack_size` | `4096` | Worker stack bytes |
 | `Config::task_priority` | `3` | Worker priority, below display |
 | `GPS_RESET_THRESHOLD_MS` | `60000` | Remaining receiver sleep above which explicit Tracking start requests a power reset |
@@ -114,16 +116,55 @@ the constellation mask before GNSS start.
 
 The worker waits for the scheduled wake with an interruptible notification
 wait, capped at one hour per wait. It then configures acquisition and reads
-NMEA. Events are posted at the configured interval even for `NoFix`, so the UI
-can clear stale location data. Consumers validate fix and individual fields.
-The first valid GPS timestamp per acquisition synchronizes system time through
-the RTOS layer. The `GpsTimeSynced` event carries that UTC and the retained
+NMEA. The first valid GPS timestamp per acquisition synchronizes system time
+through the RTOS layer, even while tracking waits for a position.
+The `GpsTimeSynced` event carries that UTC and the retained
 monotonic milliseconds at the update. A delayed notification carries the
 original pair. Tracking can use it to [correct a route timeline](storage_service.md#companion-timing-metadata).
 
 A-GNSS data can be supplied before or during acquisition. The worker copies
 pending aiding data under its mutex, then sends CASIC AID-POS/AID-TIME outside
 the lock. Aiding time can seed the system clock until GPS supplies valid time.
+
+### Fix Stabilization
+
+To reduce jumps at the start of a route and after signal loss, the worker
+checks each receiver update before sharing coordinates. While it waits,
+`GpsFixUpdate` reports `NoFix` with invalid coordinates and altitude. Satellite
+count and HDOP remain available when supplied. Go continues to
+[record sensor readings without coordinates](storage_service.md#routepoint-struct).
+
+| Condition | Tracking Behavior |
+|---|---|
+| First valid position after acquisition starts or a fix is lost | Start the two-minute fallback timer. Time spent waiting for the receiver or the first position does not count. |
+| 3D fix, at least 6 satellites and finite horizontal dilution of precision (HDOP) above 0 and at most 5 | Accept the current fix after 10 consecutive seconds meeting all three requirements. |
+| During stabilization, quality drops or the next position arrives without quality data for the previous one | Restart the 10-second check. The fallback timer keeps running. |
+| Two minutes elapse without stabilization | Accept the first fresh, valid 2D or 3D position at or after the deadline. |
+| After acceptance by either path | Continue publishing valid positions even if quality drops or the fix becomes 2D. |
+| Receiver reports fix loss, coordinates become invalid or 3 seconds pass without a fresh position | Clear the fix and both timers. Require stabilization again on reacquisition. |
+
+The worker uses monotonic time. GGA supplies position and satellite count.
+The driver initially treats a valid GGA position as 2D until GSA supplies
+the fix type and HDOP, possibly in a later read. `GpsDriver::read_updates()` distinguishes
+these updates from cached fields and flags fix loss even if another fix
+arrives in the same read. Repeated quality or time messages alone cannot
+keep a position fresh.
+
+The worker posts periodic updates even for `NoFix` and sends changes in fix
+validity immediately. Pause and Resume leave acquisition running. Sleep ends
+the acquisition and discards its stabilization state.
+
+### Diagnostic Mode
+
+[GPS Test](hardware_test.md#gps-test) requests `GpsDiagnosticFix` events at
+1 Hz. Fresh positions bypass the quality wait. The worker continues updating
+the filtered tracking snapshot in parallel, including both timers.
+
+The orchestrator uses one GPS cache for display, BLE and route recording.
+While GPS Test is open, a measurement can therefore carry a position that
+has yet to qualify for tracking. On exit, the orchestrator restores the
+filtered snapshot if tracking still needs GPS and ignores late diagnostic
+events. Otherwise it deactivates acquisition.
 
 ### Fast-Path Sleep Probing
 
@@ -180,26 +221,28 @@ path. Sensor points can be recorded before a valid fix.
 - Failed sleep commands do not create a deadline. Sleep maintenance retries
   after one second; one-shot callers receive `false`.
 - Failure to connect at both bauds or switch baud fails that acquisition setup
-  attempt. The worker retries after one second while acquisition remains
-  requested; a notification can retry sooner or change the job.
+  attempt. The worker retries after 30 seconds while acquisition remains
+  requested. A notification can retry sooner or change the job.
   A wake deadline alone does not prove the receiver is awake or tracking.
 - `stop: GPS worker and UART; receiver state unchanged` logs worker shutdown, not a receiver
   status check. The module may already be asleep or acquisition may have failed.
 - An ineffective tracking-start power reset leaves the existing GPS deadline
   in force; command success alone does not prove the receiver was power-cycled.
-- Fix events use nonblocking queue sends. A full queue drops that update; the
-  latest snapshot remains available and later intervals post again.
+- Fix events use nonblocking queue sends. If the queue is full, the worker
+  retries with the current data on the next iteration while an update is due.
 
 ## Verification
 
 [`go_gps_service.tests.cpp`](../tests/go_gps_service.tests.cpp) covers acquisition
-jobs, retained wake deadlines, stop/wake behavior, and sleep maintenance.
+jobs, retained wake deadlines, sleep maintenance, stabilization thresholds,
+fallback, stale positions, reacquisition and diagnostic output.
 [`go_gps_driver.tests.cpp`](../tests/go_gps_driver.tests.cpp) covers NMEA parsing,
 CASIC commands, baud changes, aiding data, and transport failures;
 [`go_gps_types.tests.cpp`](../tests/go_gps_types.tests.cpp) covers field validity.
 [Boot tests](../tests/go_app.tests.cpp) cover probe cancellation, UART cleanup,
 driver reuse, and the final retry.
 [Orchestrator tests](../tests/go_orchestrator.tests.cpp) cover reset admission,
-persistence failures, and restoring Home readings before the first measurement.
+persistence failures, restoring Home readings and leaving GPS Test with a
+diagnostic event still queued.
 See the [host-test workflow](../../../tests/README.md). Receiver sleep, RF fix
 acquisition, and reset behavior still need physical-device verification.

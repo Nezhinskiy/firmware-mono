@@ -464,6 +464,10 @@ When GPS is included:
 - `"lat"`, `"lon"`, `"alt"` are individually omitted if that specific
   reading is invalid.
 
+Go may temporarily withhold GPS coordinates when tracking starts or after
+GPS signal loss while waiting for a stable fix. Sensor measurements continue
+during this period.
+
 ### Examples
 
 **All sensors active, GPS has 3D fix:**

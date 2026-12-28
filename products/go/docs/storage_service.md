@@ -99,6 +99,11 @@ padding, `time_t`, and nested struct layouts are not a portable wire format, and
 files have no schema version. External clients should use the
 [BLE history format](../go_ble_client.md#appendix-routepointwire-binary-format).
 
+During [fix stabilization](gps_service.md#fix-stabilization), the orchestrator
+normally supplies `NoFix`. [GPS Test](gps_service.md#diagnostic-mode) can
+supply a raw fix while recording. Storage uses the snapshot at measurement
+time and never fills earlier points with a later position.
+
 Before writing a point, `append_route_point()` checks `is_fix_valid()`. If the
 fix is `NoFix`, it stores `GPS_LATITUDE_INVALID`, `GPS_LONGITUDE_INVALID`, and
 `GPS_ALTITUDE_INVALID` instead of any coordinates retained by the GPS driver.

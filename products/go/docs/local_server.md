@@ -261,8 +261,8 @@ queue admission. If an interactive hardware-test screen owns the LEDs when the
 request is consumed, the diagnostic is ignored.
 
 `POST /api/v1/actions/test-gps` also returns empty `200` once queued. The
-orchestrator opens the live GPS Test screen and starts its existing receiver,
-fast-posting, and TTFF behavior. The request is ignored while the Peripheral or
+orchestrator opens [GPS Test](hardware_test.md#gps-test), which can expose
+unstabilized positions during recording. The request is ignored while the Peripheral or
 Accelerometer test is active and is a no-op when the GPS Test screen is already
 open.
 

@@ -245,8 +245,9 @@ data produce an empty update mask.
 
 `co2CalibrationRequested: true` triggers `SensorLifecycle::request_calibration()`
 for background CO2 calibration. `ledTestRequested: true` then runs the
-three-second LED diagnostic. `gpsTestRequested: true` finally opens the live GPS Test screen and
-starts its receiver, fast-posting, and TTFF behavior. This ordering lets all
+three-second LED diagnostic. `gpsTestRequested: true` finally opens
+[GPS Test](hardware_test.md#gps-test), which can expose unstabilized
+positions during recording. This ordering lets all
 three actions run when one response requests them. A GPS trigger is ignored if
 the Peripheral or Accelerometer test is active, and is a no-op if the GPS Test
 screen is already open. `false`, a missing field, or a non-boolean value does
