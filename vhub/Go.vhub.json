@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "rev": "f71fb20",
+  "rev": "85df6c8",
   "product": {
     "slug": "airgradient-go",
     "name": "AirGradient Go",
@@ -1050,7 +1050,7 @@
         "V2"
       ],
       "setup": [
-        "Home shows battery charge above 5% and at most 95%.",
+        "The AirGradient app on a paired phone shows Go at half charge (31–60%).",
         "A USB power source.",
         "The saved Tracking Interval is not a custom value."
       ],
@@ -1061,7 +1061,7 @@
         },
         {
           "action": "Stop tracking if active. Disconnect USB and return Home. Allow up to five minutes for numeric PM2.5 and CO2 readings.",
-          "expected_result": "Home shows readings and a battery icon without a charging bolt."
+          "expected_result": "Home shows readings and a half-full battery matching the app. Two equal bars fill the left half of the outline, with a visible gap between them and no charging bolt."
         },
         {
           "action": "Connect USB power and observe Home for up to 10 seconds. Do not press controls, open a menu or shake Go.",
@@ -1086,6 +1086,7 @@
       ],
       "references": [
         "products/go/docs/power_management.md",
+        "products/go/docs/display_service.md#status-bar--battery-and-plug-icons",
         "products/go/docs/ui_manager.md",
         "products/go/docs/orchestrator.md#timer-management"
       ]
@@ -1268,7 +1269,7 @@
         },
         {
           "action": "Observe for 30 seconds. Confirm the PowerService logs show external power and charge=NotCharging or charge=Done, and inspect the Home icons.",
-          "expected_result": "Home shows a full battery and a plug icon without the charging bolt. The icons are readable and do not overlap. The hollow ring, plug and battery have equal gaps between them."
+          "expected_result": "Home shows four distinct bars inside the battery outline and a plug icon without the charging bolt. The icons are readable and do not overlap. The hollow ring, plug and battery have equal gaps between them."
         },
         {
           "action": "Disconnect USB and inspect Home for 30 seconds.",
