@@ -428,6 +428,7 @@ int GpsDriver::connect(int expected_baud, const volatile bool *cancel) {
 void GpsDriver::end() { _serial.end(); }
 
 bool GpsDriver::read() {
+  _updates = {};
   bool got_sentence = false;
   const int avail = _serial.available();
   if (avail <= 0) {
@@ -512,11 +513,14 @@ void GpsDriver::_handle_sentence(char *sentence, size_t length) {
 }
 
 void GpsDriver::_process_gga(const nmea_gpgga_s *gga) {
+  _updates.quality = false;
   // Update satellite count unconditionally — it is informational even when
   // there is no fix.
   _data.fix.satellite_count = gga->n_satellites;
 
-  if (gga->position_fix > 0) {
+  if (gga->position_fix > 0 && gga->base.errors == 0 &&
+      gga->latitude.cardinal != NMEA_CARDINAL_DIR_UNKNOWN &&
+      gga->longitude.cardinal != NMEA_CARDINAL_DIR_UNKNOWN) {
     _data.position.latitude = _to_decimal_degrees(gga->latitude);
     _data.position.longitude = _to_decimal_degrees(gga->longitude);
     _data.altitude_m = static_cast<float>(gga->altitude);
@@ -524,8 +528,11 @@ void GpsDriver::_process_gga(const nmea_gpgga_s *gga) {
     // GSA, which typically follows GGA in the NMEA output stream, will refine
     // the fix type to Fix3D if applicable.
     _data.fix.fix_type = GpsFixType::Fix2D;
+    _updates.position = true;
   } else {
     _data.fix.fix_type = GpsFixType::NoFix;
+    _updates.position = false;
+    _updates.lost_fix = true;
   }
 }
 
@@ -548,6 +555,7 @@ void GpsDriver::_process_rmc(const nmea_gprmc_s *rmc) {
 }
 
 void GpsDriver::_process_gsa(const nmea_gpgsa_s *gsa) {
+  _updates.quality = true;
   // fixtype: 1 = no fix, 2 = 2D, 3 = 3D  (stored as int by the parser)
   if (gsa->fixtype == 3) {
     _data.fix.fix_type = GpsFixType::Fix3D;
@@ -555,6 +563,8 @@ void GpsDriver::_process_gsa(const nmea_gpgsa_s *gsa) {
     _data.fix.fix_type = GpsFixType::Fix2D;
   } else {
     _data.fix.fix_type = GpsFixType::NoFix;
+    _updates.position = false;
+    _updates.lost_fix = true;
   }
 
   _data.fix.pdop = static_cast<float>(gsa->pdop);

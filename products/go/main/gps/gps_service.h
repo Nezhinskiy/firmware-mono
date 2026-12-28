@@ -2,12 +2,8 @@
  * AirGradient Go — GPS Service
  *
  * Runs as an independent RTOS task that calls GpsDriver::read() in a loop,
- * updates the latest fix, synchronizes the clock and announces completion,
- * and posts GpsFixUpdate events to the orchestrator event queue at the
- * configured interval.
- *
- * NMEA parsing and serial I/O are fully delegated to GpsDriver.  This service
- * only orchestrates the task lifecycle and event posting.
+ * stabilizes tracking fixes, synchronizes the clock and posts GPS events.
+ * GPS Test requests raw updates without interrupting stabilization.
  *
  * AirGradient
  * https://airgradient.com
@@ -87,10 +83,14 @@ public:
   uint32_t sleep_remaining_ms() const;
   uint64_t sleep_deadline_ms() const;
 
-  /// Return the most recent parsed fix (thread-safe copy).
+  /// Latest tracking snapshot, filtered even while GPS Test is open.
   GpsData get_latest_fix() const;
 
-  /// Update the posting interval at runtime (e.g. when settings change).
+  /// Publish fresh receiver fixes at 1 Hz while GPS Test is open.
+  void set_diagnostic_mode(bool enabled) { _diagnostic_mode = enabled; }
+  bool diagnostic_mode() const { return _diagnostic_mode; }
+
+  /// Update the normal posting interval.
   void set_posting_interval_ms(int interval_ms);
 
   /// Provide A-GNSS aiding data for injection.  Thread-safe: may be called
@@ -110,6 +110,7 @@ private:
   Config _config;
 
   GpsData _latest_fix; // protected by _mutex
+  std::atomic<bool> _diagnostic_mode{false};
   std::atomic<bool> _running{false};
   RtosTaskHandle _task_handle = nullptr;
   mutable RtosMutex _mutex;
@@ -133,7 +134,7 @@ private:
   bool activate_receiver(); // cancellable wait, then acquisition setup
 
   void update_latest_fix(const GpsData &data); // writes under mutex
-  void post_fix_event();                       // post GpsData to event queue
+  bool post_fix_event(const GpsData &data, bool diagnostic);
   bool sync_system_clock(const GpsTimestamp &ts, ClockSyncSample &sample);
   bool post_time_synced_event(const ClockSyncSample &sample);
 };

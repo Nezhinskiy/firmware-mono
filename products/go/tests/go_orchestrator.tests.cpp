@@ -109,6 +109,7 @@ extern uint32_t gps_remaining_ms;
 extern uint32_t gps_sleep_duration_ms;
 extern bool gps_sleep_ok;
 extern int gps_posting_interval_ms;
+extern GpsData gps_tracking_fix;
 extern bool gps_aiding_set;
 extern GpsAidingData gps_aiding_data;
 
@@ -6878,7 +6879,7 @@ TEST_CASE("dispatch: Cloud Fetch actions run calibration and LED test before ope
   CHECK(test_spy::led_touch_all_on_seen);
   CHECK(f.ui_manager.current_screen() == Screen::GpsTest);
   CHECK(test_spy::gps_started);
-  CHECK(test_spy::gps_posting_interval_ms == 1000);
+  CHECK(f.gps_service.diagnostic_mode());
 }
 
 TEST_CASE("dispatch: Cloud Fetch actions respect local-only control",
@@ -7840,24 +7841,23 @@ TEST_CASE("GPS Test: entry starts receiver + fast posting, first fix freezes TTF
   // the test must ungate the receiver and speed up posting.
   enter_gps_test(f, orch);
   CHECK(test_spy::gps_started);
-  CHECK(test_spy::gps_posting_interval_ms == 1000);
+  CHECK(f.gps_service.diagnostic_mode());
   CHECK_FALSE(A::gps_ttff_fixed(orch));
 
   // A NoFix update must not latch TTFF.
   Event no_fix{};
-  no_fix.type = EventType::GpsFixUpdate;
+  no_fix.type = EventType::GpsDiagnosticFix;
   no_fix.gps_data = GpsData{};
   A::dispatch(orch, no_fix);
   CHECK_FALSE(A::gps_ttff_fixed(orch));
 
   // First valid fix latches TTFF.
   Event fix{};
-  fix.type = EventType::GpsFixUpdate;
+  fix.type = EventType::GpsDiagnosticFix;
   fix.gps_data = GpsData{};
   fix.gps_data.fix.fix_type = GpsFixType::Fix3D;
   fix.gps_data.fix.satellite_count = 7;
-  fix.gps_data.position.latitude = 10.0;
-  fix.gps_data.position.longitude = 20.0;
+  fix.gps_data.position = {10.0, 20.0};
   A::dispatch(orch, fix);
   REQUIRE(A::gps_ttff_fixed(orch));
   const uint32_t latched = A::gps_ttff_ms(orch);
@@ -7874,7 +7874,7 @@ TEST_CASE("GPS Test: entry starts receiver + fast posting, first fix freezes TTF
   InputEventData touch_enter{InputSource::TouchEnter, InputType::ShortPress};
   A::on_input(orch, touch_enter);
   CHECK(f.ui_manager.current_screen() == Screen::HardwareTest);
-  CHECK(test_spy::gps_posting_interval_ms == GPS_POSTING_INTERVAL_MS_DEFAULT);
+  CHECK_FALSE(f.gps_service.diagnostic_mode());
   CHECK(test_spy::gps_sleeping_started);
 }
 
@@ -7889,14 +7889,33 @@ TEST_CASE("GPS Test: active tracking leaves the receiver running on entry and ex
 
   enter_gps_test(f, orch);
   CHECK_FALSE(test_spy::gps_started); // already running; not restarted
-  CHECK(test_spy::gps_posting_interval_ms == 1000);
+  CHECK(f.gps_service.diagnostic_mode());
 
-  // Exit must not stop the receiver (settings keep GPS active).
+  Event raw{};
+  raw.type = EventType::GpsDiagnosticFix;
+  raw.gps_data = GpsData{};
+  raw.gps_data.fix.fix_type = GpsFixType::Fix2D;
+  raw.gps_data.position = {10.0, 20.0};
+  A::dispatch(orch, raw);
+  CHECK(A::latest_gps(orch).position.latitude == 10.0);
+
   test_spy::gps_sleeping_started = false;
-  InputEventData touch_enter{InputSource::TouchEnter, InputType::ShortPress};
-  A::on_input(orch, touch_enter);
-  CHECK(f.ui_manager.current_screen() == Screen::HardwareTest);
+  SECTION("tap exits while still stabilizing") {
+    A::on_input(orch, {InputSource::TouchEnter, InputType::ShortPress});
+    CHECK(f.ui_manager.current_screen() == Screen::HardwareTest);
+    CHECK_FALSE(is_position_valid(A::latest_gps(orch).position));
+  }
+  SECTION("locking restores the fix accepted during GPS Test") {
+    test_spy::gps_tracking_fix.fix.fix_type = GpsFixType::Fix3D;
+    test_spy::gps_tracking_fix.position = {11.0, 21.0};
+    A::on_input(orch, {InputSource::ButtonPower, InputType::ShortPress});
+    CHECK(f.ui_manager.current_screen() == Screen::Home);
+    CHECK(A::latest_gps(orch).position.latitude == 11.0);
+  }
+  CHECK_FALSE(f.gps_service.diagnostic_mode());
   CHECK_FALSE(test_spy::gps_sleeping_started);
+  A::dispatch(orch, raw); // Queued before exit.
+  CHECK(A::latest_gps(orch).position.latitude == test_spy::gps_tracking_fix.position.latitude);
 }
 
 // Navigate Home → Settings → Hardware Test → Accel Test (cursor on AccelTest).
@@ -12952,7 +12971,7 @@ TEST_CASE("local GPS test action opens the live test screen",
 
   CHECK(f.ui_manager.current_screen() == Screen::GpsTest);
   CHECK(test_spy::gps_started);
-  CHECK(test_spy::gps_posting_interval_ms == 1000);
+  CHECK(f.gps_service.diagnostic_mode());
 }
 
 TEST_CASE("local settings remain unchanged until persistence commits",

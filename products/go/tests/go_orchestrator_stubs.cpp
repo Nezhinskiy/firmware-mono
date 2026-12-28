@@ -76,6 +76,7 @@ uint32_t gps_remaining_ms = 0;
 uint32_t gps_sleep_duration_ms = 0;
 bool gps_sleep_ok = true;
 int gps_posting_interval_ms = 0;
+GpsData gps_tracking_fix{};
 bool gps_aiding_set = false;
 GpsAidingData gps_aiding_data{};
 
@@ -361,6 +362,7 @@ void reset() {
   gps_sleep_duration_ms = 0;
   gps_sleep_ok = true;
   gps_posting_interval_ms = 0;
+  gps_tracking_fix = {};
   gps_aiding_set = false;
   gps_aiding_data = GpsAidingData{};
 
@@ -660,7 +662,7 @@ bool GpsService::request_sleep(uint32_t duration_ms) {
 uint32_t GpsService::sleep_remaining_ms() const { return test_spy::gps_remaining_ms; }
 uint64_t GpsService::sleep_deadline_ms() const { return _wake_deadline_ms; }
 
-GpsData GpsService::get_latest_fix() const { return GpsData{}; }
+GpsData GpsService::get_latest_fix() const { return test_spy::gps_tracking_fix; }
 
 void GpsService::set_posting_interval_ms(int interval_ms) {
   test_spy::gps_posting_interval_ms = interval_ms;
@@ -956,7 +958,6 @@ void SensorProducer::handle_sampler_tick() {}
 void GpsService::task_entry(void * /*arg*/) {}
 void GpsService::run() {}
 void GpsService::update_latest_fix(const GpsData & /*data*/) {}
-void GpsService::post_fix_event() {}
 
 // InputService private methods
 void InputService::process_touch_interrupt() {}

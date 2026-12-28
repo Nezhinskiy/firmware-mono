@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <ctime>
+#include <optional>
 
 static constexpr const char *TAG = "GpsService";
 
@@ -29,6 +30,70 @@ static constexpr uint32_t MAX_WAKE_WAIT_MS = 60 * 60 * 1000;
 static constexpr uint32_t MIN_WAKE_WAIT_MS = 10; // One tick at Go's 100 Hz RTOS rate.
 // UINT32_MAX remains available for the energy-saving sleep interval.
 static constexpr uint32_t STOP_REQUEST = UINT32_MAX - 1;
+
+namespace {
+
+constexpr int MIN_SATELLITES = 6;
+constexpr float MAX_HDOP = 5.0f;
+constexpr uint32_t STABLE_FIX_MS = 10000;
+constexpr uint32_t FIX_TIMEOUT_MS = 120000;
+constexpr int DIAGNOSTIC_INTERVAL_MS = 1000;
+// Allow jitter in the receiver's 1 Hz output, but never keep a silent fix alive.
+constexpr uint32_t POSITION_STALE_MS = 3000;
+
+class FixStabilizer {
+public:
+  bool has_position() const { return _last_position_ms.has_value(); }
+
+  bool update(const GpsData &data, GpsDriver::ReadUpdates updates, uint64_t now_ms) {
+    if (updates.lost_fix || !is_fix_valid(data.fix) || !is_position_valid(data.position) ||
+        (_last_position_ms && now_ms - *_last_position_ms >= POSITION_STALE_MS)) {
+      *this = {};
+    }
+
+    if (updates.position && is_position_valid(data.position)) {
+      if (!_last_position_ms) {
+        _first_fix_ms = now_ms;
+      }
+      _last_position_ms = now_ms;
+      // GGA initially reports 2D. Wait for GSA, which may arrive in another read.
+      if (_awaiting_quality) {
+        _good_since_ms.reset(); // Previous position never received a quality update.
+      }
+      _awaiting_quality = true;
+    }
+    if (!_last_position_ms || _ready) {
+      return _ready;
+    }
+
+    if (updates.position && now_ms - _first_fix_ms >= FIX_TIMEOUT_MS) {
+      AG_LOGI(TAG, "GPS stabilization timed out, accepting valid fixes");
+      _ready = true;
+    } else if (updates.quality) {
+      _awaiting_quality = false;
+      const auto &fix = data.fix;
+      if (fix.fix_type != GpsFixType::Fix3D || fix.satellite_count < MIN_SATELLITES ||
+          !is_hdop_valid(fix.hdop) || fix.hdop > MAX_HDOP) {
+        _good_since_ms.reset();
+      } else if (!_good_since_ms) {
+        _good_since_ms = *_last_position_ms;
+      } else if (*_last_position_ms - *_good_since_ms >= STABLE_FIX_MS) {
+        AG_LOGI(TAG, "GPS fix stabilized");
+        _ready = true;
+      }
+    }
+    return _ready;
+  }
+
+private:
+  std::optional<uint64_t> _last_position_ms;
+  std::optional<uint64_t> _good_since_ms;
+  uint64_t _first_fix_ms = 0;
+  bool _awaiting_quality = false;
+  bool _ready = false;
+};
+
+} // namespace
 
 // ---------------------------------------------------------------------------
 // Construction / destruction
@@ -296,6 +361,8 @@ void GpsService::run_acquisition() {
   }
 
   uint64_t last_post_ms = 0;
+  FixStabilizer stabilizer;
+  bool published_fix = false;
   uint32_t wait_ms = 0;
   bool time_announced = false;
   ClockSyncSample sample{};
@@ -328,25 +395,37 @@ void GpsService::run_acquisition() {
     }
 
     const bool had_data = _driver.read();
-    if (had_data) {
-      const GpsData data = _driver.get_data();
-      update_latest_fix(data);
-      if (sample.utc_s == 0) {
-        sync_system_clock(data.timestamp, sample);
-      }
+    const uint64_t now_ms = RTOS::get_time_ms();
+    const GpsData data = _driver.get_data();
+    if (had_data && sample.utc_s == 0) {
+      sync_system_clock(data.timestamp, sample);
     }
     if (sample.utc_s != 0 && !time_announced) {
       time_announced = post_time_synced_event(sample);
     }
 
-    const uint64_t now_ms = RTOS::get_time_ms();
+    // Keep the normal snapshot current so leaving diagnostics can restore it immediately.
+    GpsData tracking = data;
+    if (!stabilizer.update(data, _driver.read_updates(), now_ms)) {
+      tracking.fix.fix_type = GpsFixType::NoFix;
+      tracking.position = {};
+      tracking.altitude_m = GPS_ALTITUDE_INVALID;
+    }
+    const bool diagnostic = diagnostic_mode();
     _mutex.lock();
-    const int posting_interval_ms = _config.posting_interval_ms;
+    _latest_fix = tracking;
+    const int posting_interval_ms =
+        diagnostic ? DIAGNOSTIC_INTERVAL_MS : _config.posting_interval_ms;
     _mutex.unlock();
-    if (now_ms - last_post_ms >= static_cast<uint64_t>(posting_interval_ms)) {
-      // Post unconditionally so fix loss (NoFix) reaches the orchestrator.
-      post_fix_event();
-      last_post_ms = now_ms;
+    const auto &output = diagnostic && stabilizer.has_position() ? data : tracking;
+    const bool ready = is_fix_valid(output.fix);
+    // Notify transitions immediately and retry if the queue was full.
+    if (ready != published_fix ||
+        now_ms - last_post_ms >= static_cast<uint64_t>(posting_interval_ms)) {
+      if (post_fix_event(output, diagnostic)) {
+        published_fix = ready;
+        last_post_ms = now_ms;
+      }
     }
     wait_ms = had_data ? FAST_DRAIN_YIELD_MS : IDLE_YIELD_MS;
   }
@@ -362,18 +441,17 @@ void GpsService::update_latest_fix(const GpsData &data) {
   _mutex.unlock();
 }
 
-void GpsService::post_fix_event() {
+bool GpsService::post_fix_event(const GpsData &data, bool diagnostic) {
   Event evt{};
-  evt.type = EventType::GpsFixUpdate;
-  evt.gps_data = _driver.get_data();
+  evt.type = diagnostic ? EventType::GpsDiagnosticFix : EventType::GpsFixUpdate;
+  evt.gps_data = data;
 
   AG_LOGD(TAG, "fix: lat=%.6f lon=%.6f alt=%.1f fix=%d sat=%d hdop=%.1f",
           evt.gps_data.position.latitude, evt.gps_data.position.longitude, evt.gps_data.altitude_m,
           static_cast<int>(evt.gps_data.fix.fix_type), evt.gps_data.fix.satellite_count,
           evt.gps_data.fix.hdop);
 
-  // Non-blocking send: drop the event if the queue is full.
-  RTOS::queue_send(_event_queue, &evt, 0);
+  return RTOS::queue_send(_event_queue, &evt, 0);
 }
 
 bool GpsService::sync_system_clock(const GpsTimestamp &ts, ClockSyncSample &sample) {

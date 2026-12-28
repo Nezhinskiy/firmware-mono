@@ -12,6 +12,7 @@
 #include <functional>
 #include <cstdio>
 #include <deque>
+#include <string>
 #include <vector>
 
 #include "gps/gps_service.h"
@@ -154,6 +155,26 @@ public:
   bool nmea_sent = false;
   std::function<void()> on_read;
 
+  void sentence(std::string body) {
+    unsigned checksum = 0;
+    for (const char byte : body) {
+      checksum ^= static_cast<unsigned char>(byte);
+    }
+    char tail[8];
+    snprintf(tail, sizeof(tail), "*%02X\r\n", checksum);
+    body = "$" + body + tail;
+    rx.insert(rx.end(), body.begin(), body.end());
+  }
+
+  void position(int satellites = 6) {
+    sentence("GPGGA,092725.00,4717.11364,N,00833.91565,E," + std::string(satellites ? "1," : "0,") +
+             std::to_string(satellites) + ",1.01,499.6,M,48.0,M,,");
+  }
+
+  void quality(int type = 3, const char *hdop = "5.0") {
+    sentence("GPGSA,A," + std::to_string(type) + ",23,29,07,08,09,18,,,,,,,1.94," + hdop + ",1.65");
+  }
+
   void reply(uint8_t group, uint8_t sub, std::vector<uint8_t> payload) {
     std::vector<uint8_t> packet{0xF1, 0xD9, group, sub, static_cast<uint8_t>(payload.size()), 0};
     packet.insert(packet.end(), payload.begin(), payload.end());
@@ -234,6 +255,25 @@ struct Fixture {
   GpsService service{driver, reinterpret_cast<RtosQueueHandle>(&clock), GpsService::Config{}};
 
   Fixture() { RTOS::set_instance(&clock); }
+  // Run the worker with one read and one publication per simulated second.
+  void run_seconds(int count, const std::function<void(int)> &feed) {
+    service.set_posting_interval_ms(1000);
+    int second = 0;
+    clock.on_wait = [&] {
+      if (second == 0) {
+        clock.events.clear();
+      }
+      if (second == count) {
+        GpsServiceTestAccess::cancel(service);
+        return;
+      }
+      clock.delay_ms_impl(1000);
+      feed(second++);
+    };
+    GpsServiceTestAccess::run(service);
+    REQUIRE(clock.events.size() == static_cast<size_t>(count));
+  }
+
   ~Fixture() {
     service.stop();
     RTOS::set_instance(nullptr);
@@ -255,6 +295,210 @@ size_t command_count(const ServiceSerial &serial, uint8_t sub) {
 }
 
 } // namespace
+
+TEST_CASE_METHOD(Fixture, "GPS accepts six satellites and HDOP five after ten consecutive seconds",
+                 "[gps_service][stabilization]") {
+  run_seconds(12, [&](int second) {
+    if (second == 1) {
+      CHECK(service.get_latest_fix().fix.fix_type == GpsFixType::NoFix);
+    }
+    serial.position(second == 11 ? 4 : 6);
+    if (second == 11) {
+      serial.quality(2, "7.0");
+    } else {
+      serial.quality();
+    }
+  });
+  for (int i = 0; i < 10; ++i) {
+    const auto &data = clock.events[i].gps_data;
+    CHECK(data.fix.fix_type == GpsFixType::NoFix);
+    CHECK(data.fix.satellite_count == 6);
+    CHECK(data.fix.hdop == 5.0f);
+    CHECK_FALSE(is_position_valid(data.position));
+    CHECK_FALSE(is_altitude_valid(data.altitude_m));
+  }
+  CHECK(clock.events[10].gps_data.fix.fix_type == GpsFixType::Fix3D);
+  CHECK(is_position_valid(clock.events[10].gps_data.position));
+  CHECK(clock.events[11].gps_data.fix.fix_type == GpsFixType::Fix2D);
+  CHECK(is_position_valid(clock.events[11].gps_data.position));
+}
+
+TEST_CASE_METHOD(Fixture, "GPS restarts the good interval when quality drops",
+                 "[gps_service][stabilization]") {
+  int satellites = 6;
+  int type = 3;
+  const char *hdop = "5.0";
+  SECTION("too few satellites") { satellites = 5; }
+  SECTION("2D") { type = 2; }
+  SECTION("high HDOP") { hdop = "5.01"; }
+  SECTION("invalid HDOP") { hdop = "0"; }
+  SECTION("missing quality") { type = 0; }
+  run_seconds(21, [&](int second) {
+    if (second == 9) {
+      serial.position(satellites);
+      if (type != 0) {
+        serial.quality(type, hdop);
+      }
+    } else {
+      serial.position();
+      serial.quality();
+    }
+  });
+  for (int i = 0; i < 20; ++i) {
+    CHECK_FALSE(is_fix_valid(clock.events[i].gps_data.fix));
+  }
+  CHECK(is_fix_valid(clock.events[20].gps_data.fix));
+}
+
+TEST_CASE_METHOD(Fixture,
+                 "GPS joins split position and quality updates and expires stale positions",
+                 "[gps_service][stabilization]") {
+  run_seconds(16, [&](int second) {
+    if (second <= 10 && second % 2 == 0) {
+      serial.position();
+    } else {
+      serial.quality();
+    }
+  });
+  CHECK_FALSE(is_fix_valid(clock.events[10].gps_data.fix));
+  CHECK(is_fix_valid(clock.events[11].gps_data.fix));
+  CHECK_FALSE(is_fix_valid(clock.events[13].gps_data.fix));
+  CHECK_FALSE(is_position_valid(clock.events[15].gps_data.position));
+}
+
+TEST_CASE_METHOD(Fixture, "GPS fallback counts from each first valid fix despite quality changes",
+                 "[gps_service][stabilization]") {
+  run_seconds(250, [&](int second) {
+    if (second < 5 || second == 126 || second == 127 || second == 128) {
+      serial.position(0);
+    } else {
+      serial.position(second % 2 ? 5 : 6);
+      serial.quality(second % 2 ? 2 : 3);
+    }
+  });
+  for (int i = 0; i < 250; ++i) {
+    CAPTURE(i);
+    const auto &data = clock.events[i].gps_data;
+    const bool accepted = i == 125 || i == 249;
+    CHECK(is_fix_valid(data.fix) == accepted);
+    CHECK(is_position_valid(data.position) == accepted);
+  }
+}
+
+TEST_CASE_METHOD(Fixture, "GPS rejects cached coordinates and stabilizes again after fix loss",
+                 "[gps_service][stabilization]") {
+  run_seconds(23, [&](int second) {
+    if (second == 11) {
+      serial.quality(1);
+      serial.quality(3); // A later GSA alone cannot restore a lost position.
+    } else {
+      serial.position();
+      serial.quality();
+    }
+  });
+  CHECK(is_fix_valid(clock.events[10].gps_data.fix));
+  for (int i = 11; i < 22; ++i) {
+    CHECK_FALSE(is_position_valid(clock.events[i].gps_data.position));
+  }
+  CHECK(is_fix_valid(clock.events[22].gps_data.fix));
+}
+
+TEST_CASE_METHOD(Fixture, "GPS diagnostics publish raw fixes at 1 Hz while tracking stabilizes",
+                 "[gps_service][diagnostic]") {
+  CHECK_FALSE(service.diagnostic_mode());
+  int second = 0;
+  clock.on_wait = [&] {
+    if (second == 0) {
+      clock.events.clear();
+      service.set_diagnostic_mode(true);
+    } else if (second == 3) {
+      CHECK_FALSE(is_position_valid(service.get_latest_fix().position));
+      service.set_diagnostic_mode(false);
+    } else if (second == 16) {
+      GpsServiceTestAccess::cancel(service);
+      return;
+    }
+    clock.delay_ms_impl(1000);
+    serial.position();
+    serial.quality();
+    ++second;
+  };
+  GpsServiceTestAccess::run(service);
+  // Seconds 0–2 are raw. At 3 the mode change clears the fix immediately.
+  // Normal cadence resumes at 8, then acceptance at 10 and the next post at 15.
+  REQUIRE(clock.events.size() == 7);
+  for (int i = 0; i < 3; ++i) {
+    CHECK(clock.events[i].type == EventType::GpsDiagnosticFix);
+    CHECK(is_position_valid(clock.events[i].gps_data.position));
+  }
+  for (int i = 3; i < 7; ++i) {
+    CHECK(clock.events[i].type == EventType::GpsFixUpdate);
+    CHECK(is_position_valid(clock.events[i].gps_data.position) == (i >= 5));
+  }
+  CHECK(is_position_valid(service.get_latest_fix().position));
+}
+
+TEST_CASE_METHOD(Fixture, "GPS diagnostics keep a stabilized fix and clear stale positions",
+                 "[gps_service][diagnostic]") {
+  run_seconds(16, [&](int second) {
+    if (second == 11) {
+      service.set_diagnostic_mode(true);
+    } else if (second == 12) {
+      service.set_diagnostic_mode(false);
+    } else if (second == 13) {
+      service.set_diagnostic_mode(true);
+    }
+    if (second <= 12) {
+      serial.position();
+      serial.quality();
+    }
+  });
+  CHECK(clock.events[11].type == EventType::GpsDiagnosticFix);
+  CHECK(clock.events[12].type == EventType::GpsFixUpdate);
+  CHECK(is_position_valid(clock.events[12].gps_data.position));
+  CHECK(clock.events[15].type == EventType::GpsDiagnosticFix);
+  CHECK_FALSE(is_position_valid(clock.events[15].gps_data.position));
+}
+
+TEST_CASE_METHOD(Fixture, "GPS wake requires a new stabilization period",
+                 "[gps_service][stabilization]") {
+  const auto good_fix = [&](int) {
+    serial.position();
+    serial.quality();
+  };
+  run_seconds(11, good_fix);
+  REQUIRE(is_fix_valid(clock.events.back().gps_data.fix));
+  REQUIRE(service.request_sleep(60000));
+  clock.delay_ms_impl(60000);
+  run_seconds(11, good_fix);
+  CHECK_FALSE(is_fix_valid(clock.events[0].gps_data.fix));
+  CHECK_FALSE(is_fix_valid(clock.events[9].gps_data.fix));
+  CHECK(is_fix_valid(clock.events[10].gps_data.fix));
+}
+
+TEST_CASE_METHOD(Fixture, "GPS announces acceptance and loss between periodic updates",
+                 "[gps_service][stabilization]") {
+  service.set_posting_interval_ms(60000);
+  int second = 0;
+  clock.on_wait = [&] {
+    if (second == 12) {
+      GpsServiceTestAccess::cancel(service);
+      return;
+    }
+    clock.delay_ms_impl(1000);
+    if (second++ == 11) {
+      serial.position(0);
+    } else {
+      serial.position();
+      serial.quality();
+    }
+  };
+  GpsServiceTestAccess::run(service);
+  REQUIRE(clock.events.size() == 2);
+  CHECK(is_fix_valid(clock.events.front().gps_data.fix));
+  CHECK_FALSE(is_fix_valid(clock.events.back().gps_data.fix));
+  CHECK_FALSE(is_position_valid(clock.events.back().gps_data.position));
+}
 
 TEST_CASE_METHOD(Fixture, "GPS connection probe waits three seconds at each baud",
                  "[gps_service][probe]") {
@@ -294,15 +538,7 @@ TEST_CASE_METHOD(Fixture,
   uint64_t sync_ms = 0;
   clock.on_wait = [&] {
     if (clock.waits.size() == 1) {
-      std::string sentence = "GPRMC,000000.00,A,4717.11364,N,00833.91565,E,0.004,77.52,010126,,,A";
-      unsigned checksum = 0;
-      for (const char byte : sentence) {
-        checksum ^= static_cast<unsigned char>(byte);
-      }
-      char tail[8];
-      snprintf(tail, sizeof(tail), "*%02X\r\n", checksum);
-      sentence = "$" + sentence + tail;
-      serial.rx.insert(serial.rx.end(), sentence.begin(), sentence.end());
+      serial.sentence("GPRMC,000000.00,A,4717.11364,N,00833.91565,E,0.004,77.52,010126,,,A");
     } else if (clock.waits.size() == 2) {
       sync_ms = clock.retained_ms;
       CHECK(clock.time_event_attempts == 1);
@@ -1113,7 +1349,7 @@ TEST_CASE_METHOD(Fixture, "GPS finishes its acquisition iteration before applyin
   GpsService gps(driver, reinterpret_cast<RtosQueueHandle>(&clock), {.posting_interval_ms = 1});
   GpsServiceTestAccess::attach_worker(gps);
   bool supersede_during_read = false;
-  SECTION("active acquisition publishes valid data") {}
+  SECTION("active acquisition retains quality metadata while stabilizing") {}
   SECTION("sleep request during reading takes effect after publication") {
     supersede_during_read = true;
   }
@@ -1135,12 +1371,14 @@ TEST_CASE_METHOD(Fixture, "GPS finishes its acquisition iteration before applyin
     } else {
       REQUIRE(clock.events.size() == 1);
       CHECK(clock.events.front().type == EventType::GpsFixUpdate);
-      CHECK(is_position_valid(clock.events.front().gps_data.position));
+      CHECK_FALSE(is_position_valid(clock.events.front().gps_data.position));
+      CHECK(clock.events.front().gps_data.fix.fix_type == GpsFixType::NoFix);
       if (supersede_during_read) {
-        CHECK_FALSE(is_position_valid(gps.get_latest_fix().position));
+        CHECK(gps.get_latest_fix().fix.satellite_count == GPS_SATELLITE_COUNT_INVALID);
         CHECK(command_count(serial, 0x41) == 1);
       } else {
-        CHECK(is_position_valid(gps.get_latest_fix().position));
+        CHECK(gps.get_latest_fix().fix.satellite_count == 8);
+        CHECK_FALSE(is_position_valid(gps.get_latest_fix().position));
       }
       GpsServiceTestAccess::cancel(gps);
     }

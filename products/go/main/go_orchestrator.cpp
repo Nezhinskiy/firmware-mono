@@ -825,6 +825,12 @@ void Orchestrator::dispatch(const Event &event) {
   case EventType::GpsFixUpdate:
     on_gps_fix(event.gps_data);
     break;
+  case EventType::GpsDiagnosticFix:
+    // A raw update queued before exit must not overwrite the restored tracking fix.
+    if (_svc.ui_manager.current_screen() == Screen::GpsTest) {
+      on_gps_fix(event.gps_data);
+    }
+    break;
   case EventType::GpsTimeSynced:
     _tracking.apply_clock_sync(event.clock_sync);
     request_background_display_update();
@@ -1655,14 +1661,7 @@ void Orchestrator::on_input(const InputEventData &input) {
     finish_peripheral_test();
   }
 
-  // GPS test exits via any tap / double-press-back / long-press-Home, all of
-  // which leave Screen::GpsTest. Detect the screen transition and restore the
-  // GPS posting cadence + receiver state (no dedicated exit action needed).
-  if (screen_before == Screen::GpsTest && _svc.ui_manager.current_screen() != Screen::GpsTest) {
-    finish_gps_test();
-  }
-
-  // Accelerometer test exits the same way (any tap / double-press-back /
+  // Accelerometer test exits via input (any tap / double-press-back /
   // long-press-Home leave Screen::AccelTest). Restore the back LED on exit.
   if (screen_before == Screen::AccelTest && _svc.ui_manager.current_screen() != Screen::AccelTest) {
     finish_accel_test();
@@ -2138,13 +2137,13 @@ void Orchestrator::start_gps_test() {
   AG_LOGI(TAG, "gps test: start");
   _gps_test_entry_ms = static_cast<uint32_t>(RTOS::get_time_ms());
   _gps_ttff_ms = GPS_TTFF_PENDING;
+  _svc.gps_service.set_diagnostic_mode(true);
 
   // Ungate the receiver if settings leave GPS inactive; acquisition is idempotent
   // when the task is already running (active tracking).
   if (!is_gps_active()) {
     activate_gps();
   }
-  _svc.gps_service.set_posting_interval_ms(static_cast<int>(GPS_TEST_POSTING_INTERVAL_MS));
 
   update_display();
 }
@@ -2166,11 +2165,13 @@ void Orchestrator::trigger_gps_test() {
 
 void Orchestrator::finish_gps_test() {
   AG_LOGI(TAG, "gps test: finish");
-  _svc.gps_service.set_posting_interval_ms(GPS_POSTING_INTERVAL_MS_DEFAULT);
+  _svc.gps_service.set_diagnostic_mode(false);
   // Reconcile the receiver against settings: stop it if the test ungated it;
   // leave it running when settings keep GPS active.
   if (!is_gps_active()) {
     deactivate_gps();
+  } else {
+    _latest_gps = _svc.gps_service.get_latest_fix();
   }
   // Restore the selected back LED indicator after the fix cue.
   _svc.led_service.back_set_brightness(_settings.back_led_brightness);
@@ -3615,6 +3616,10 @@ void Orchestrator::exit_ota(const char *snackbar) {
 // ---------------------------------------------------------------------------
 
 void Orchestrator::sync_ui_runtime() {
+  // Lock and other screen changes can leave GPS Test without menu input.
+  if (_svc.gps_service.diagnostic_mode() && _svc.ui_manager.current_screen() != Screen::GpsTest) {
+    finish_gps_test();
+  }
   const auto policy = runtime_policy();
   _svc.ui_manager.sync_tracking_state(policy.tracking);
   _svc.ui_manager.sync_measurement_interval(policy.interval_seconds());
