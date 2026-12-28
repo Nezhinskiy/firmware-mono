@@ -4920,7 +4920,7 @@ TEST_CASE("on_gps_fix: ignores data when GPS is inactive", "[Orchestrator][event
   REQUIRE(A::latest_gps(orch).position.latitude == GPS_LATITUDE_INVALID);
 }
 
-TEST_CASE("on_gps_fix: Home repaints only when fix validity changes",
+TEST_CASE("on_gps_fix: Home repaints when fix validity or altitude source changes",
           "[Orchestrator][events][gps_icons]") {
   TestFixture f;
   f.settings.gps_mode = GpsMode::OnWhenTracking;
@@ -4942,12 +4942,21 @@ TEST_CASE("on_gps_fix: Home repaints only when fix validity changes",
   CHECK(DisplayService::spy_update_count == updates + 1);
   CHECK(A::latest_gps(orch).position.latitude == 48.8566);
   CHECK(A::latest_gps(orch).fix.satellite_count == 8);
+  fix.altitude_m = 120.0f;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+  fix.altitude_m = 121.0f;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 2);
+  fix.fix.fix_type = GpsFixType::Fix2D;
+  A::on_gps_fix(orch, fix);
+  CHECK(DisplayService::spy_update_count == updates + 3);
   fix.fix.fix_type = GpsFixType::NoFix;
   A::on_gps_fix(orch, fix);
-  CHECK(DisplayService::spy_update_count == updates + 2);
+  CHECK(DisplayService::spy_update_count == updates + 4);
   CHECK_FALSE(DisplayService::spy_last_update_connectivity.gps_fix);
   A::on_gps_fix(orch, fix);
-  CHECK(DisplayService::spy_update_count == updates + 2);
+  CHECK(DisplayService::spy_update_count == updates + 4);
 }
 
 TEST_CASE("on_gps_fix: busy Home retries fix acquisition and loss",

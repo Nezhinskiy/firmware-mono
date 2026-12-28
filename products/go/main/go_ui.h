@@ -130,6 +130,10 @@ struct AccelTestSnapshot {
   bool pass = false;
 };
 
+inline bool use_gps_altitude(const GpsData &gps) {
+  return gps.fix.fix_type == GpsFixType::Fix3D && is_altitude_valid(gps.altitude_m);
+}
+
 struct BuildContext {
   /// Corrected readings borrowed from the caller for this build.
   const Measures &sensor_data;
@@ -142,7 +146,7 @@ struct BuildContext {
   bool display_off = false;
   ChartHistoryView history{};
 
-  /// Latest parsed fix for TrackingStatus and GpsTest. Borrowed; null = none.
+  /// Latest parsed fix for Home, TrackingStatus and GpsTest. Borrowed; null = none.
   const GpsData *gps_data = nullptr;
   GpsTestTiming gps_test{};
   AccelTestSnapshot accel_test{};

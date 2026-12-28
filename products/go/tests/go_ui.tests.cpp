@@ -1719,6 +1719,30 @@ TEST_CASE("UIManager: build_values uses synchronized display preferences",
   }
 }
 
+TEST_CASE("UIManager: current altitude uses GPS only with a 3D fix and valid altitude",
+          "[UIManager][build][altitude]") {
+  UIManager ui(DEFAULT_UI_CONFIG);
+  Measures sensors{};
+  sensors.pressure = {1013.0f, 100.0f};
+  BuildContext ctx{.sensor_data = sensors, .connectivity = {.gps_enabled = true}};
+  CHECK(ui.build_values(ctx).home.readings.altitude_m == 100.0f);
+
+  GpsData gps{};
+  ctx.gps_data = &gps;
+  gps.fix.fix_type = GpsFixType::Fix3D;
+  CHECK(ui.build_values(ctx).home.readings.altitude_m == 100.0f);
+
+  gps.altitude_m = -42.0f;
+  const auto readings = ui.build_values(ctx).home.readings;
+  CHECK(readings.altitude_m == -42.0f);
+  CHECK(readings.pressure_hpa == 1013.0f);
+
+  gps.fix.fix_type = GpsFixType::Fix2D;
+  CHECK(ui.build_values(ctx).home.readings.altitude_m == 100.0f);
+  gps.fix.fix_type = GpsFixType::NoFix;
+  CHECK(ui.build_values(ctx).home.readings.altitude_m == 100.0f);
+}
+
 TEST_CASE("UIManager: gas display prefers each index and falls back to its raw reading",
           "[UIManager][build][gas]") {
   UIManager ui(DEFAULT_UI_CONFIG);

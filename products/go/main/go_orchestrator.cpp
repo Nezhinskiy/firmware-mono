@@ -1312,6 +1312,7 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
     return; // GPS disabled in settings and not testing; ignore
   }
   const bool fix_changed = is_fix_valid(_latest_gps.fix) != is_fix_valid(data.fix);
+  const bool altitude_source_changed = use_gps_altitude(_latest_gps) != use_gps_altitude(data);
   _latest_gps = data;
 
   AG_LOGI(TAG, "gps_fix: lat=%.6f lon=%.6f alt=%.1f fix=%d sat=%d hdop=%.1f",
@@ -1328,7 +1329,7 @@ void Orchestrator::on_gps_fix(const GpsData &data) {
       _svc.led_service.back_breathe({0, 255, 0}, GPS_TEST_FIX_BREATHE_MS);
     }
     update_display();
-  } else if (fix_changed) {
+  } else if (fix_changed || altitude_source_changed) {
     request_background_display_update();
   }
 }
