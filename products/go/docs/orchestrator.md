@@ -310,7 +310,9 @@ Events are dispatched by type:
 | `PmPreparationStarted`, `PmPrepared`, `PmSensorAsleep` | `on_pm_event()` — forward to SensorLifecycle, update shake progress, and try a waiting peripheral sweep |
 | `ShakeDetected` | `on_shake_detected()` — check eligibility and event age, acknowledge once, request or reuse a measurement |
 | `SensorTestDone` | `on_sensor_test_done()` — release the sweep via `SensorLifecycle::test_done()` and show results only if still relevant |
-| `GpsFixUpdate` | `on_gps_fix()` — cache GPS if `is_gps_active()` |
+| `GpsFixUpdate` | Cache the tracking snapshot when GPS is active or GPS Test is open |
+| `GpsDiagnosticFix` | Accept raw updates only while GPS Test is open |
+| `GpsTimeSynced` | Apply the route clock correction and request a background display update |
 | `InputPress` | `on_input()` — touch flash on touch events, shutdown, lock/unlock, forward to UIManager |
 | `UserStartTracking` | `start_tracking()` |
 | `UserPauseTracking` | `pause_tracking()` |
@@ -1130,10 +1132,9 @@ and supplies the result as `datetime_valid`. There is no separate cached
 validity flag or periodic validity timer. The display owns the
 [missing-datetime symbol and validity threshold](display_service.md#status-bar--missing-datetime).
 
-GPS and BLE time aiding can set the system clock; Go has no network time-sync
-path. Outside GPS Test, `on_gps_fix()` requests a background display update
-when a GPS timestamp first becomes valid and system UTC is valid, even if
-position-fix validity has not changed. BLE `SetAiding` applies supplied UTC
+GPS and BLE time aiding can set the system clock. Go has no network time-sync
+path. `GpsTimeSynced` requests a background display update independently of
+position availability. BLE `SetAiding` applies supplied UTC
 and requests an update when system-time validity changes. These requests
 follow the usual background suppression and busy-display retry rules.
 
@@ -1154,7 +1155,8 @@ settings activation, `clear_data()`, `factory_reset()`, `save_tag()`,
 `on_sensor_data()` when no refresh is pending, `on_ble_connected()`,
 `on_ble_disconnected()`,
 `on_ble_auth_complete()`, `on_ble_config_write()` (Set branch),
-`on_gps_fix()` when fix validity or altitude source changes or time is acquired outside GPS Test,
+`on_gps_fix()` when fix validity or altitude source changes outside GPS Test,
+`GpsTimeSynced` on clock synchronization,
 BLE `SetAiding` when system-time validity changes, `update_charging_feedback()`
 from either BMS polling path,
 snackbar refresh timer in `check_timers()`.
@@ -1260,8 +1262,13 @@ after `stop()` to ensure the worker task is no longer using the SPI bus.
 | `AlwaysOff` | `false` |
 | `OnWhenTracking` | Recording or Paused, as selected by `GoRuntimePolicy::gps_active()` |
 
-This method gates cached GPS updates and the start/stop decisions for the
-receiver. Pause and Resume leave the receiver and cached fix intact. Inactive
+The orchestrator shares `_latest_gps` across display, BLE and route recording.
+It normally receives [filtered fixes](gps_service.md#fix-stabilization).
+[GPS Test](gps_service.md#diagnostic-mode) can activate the receiver independently
+and supply raw fixes to that cache. Leaving the screen, including by locking,
+restores the filtered snapshot or deactivates GPS according to the current policy.
+
+Pause and Resume leave the receiver and cached fix intact. Inactive
 GPS maintains timed sleep after onboarding. Before onboarding and during
 manufacturing, inactive GPS leaves the worker stopped and UART closed. Tracking
 with On When Tracking selected and explicit GPS tests can start acquisition.

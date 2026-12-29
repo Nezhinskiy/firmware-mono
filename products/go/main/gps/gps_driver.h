@@ -86,6 +86,14 @@ public:
   /// Returns true if at least one complete NMEA sentence was received.
   bool read();
 
+  // Changes in the last read, distinct from the accumulated get_data() snapshot.
+  struct ReadUpdates {
+    bool position = false; // Valid GGA since the last loss of fix
+    bool quality = false;  // GSA since the last GGA
+    bool lost_fix = false; // Includes loss followed by reacquisition in the same read
+  };
+  ReadUpdates read_updates() const { return _updates; }
+
   /// Inject A-GNSS aiding data into the GPS module via CASIC binary
   /// commands.  Sends AID-POS if the position is valid, AID-TIME if the
   /// time is valid.  Call after begin() and before the read loop.
@@ -125,6 +133,7 @@ private:
 
   // Current parsed GPS state — initialized to invalid sentinels.
   GpsData _data;
+  ReadUpdates _updates;
 
   // Accumulate one byte into the buffer. Returns true when a complete
   // sentence (terminated by \r\n) has been received and dispatched.

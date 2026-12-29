@@ -298,8 +298,10 @@ Power locking and safety shutdowns remain available.
 Unknown values show `--`; known zero points show `Last: No points yet`.
 Durations use `HH:MM:SS` below 24 hours and `<days>dHH:MM` afterward.
 
-GPS values come from the cached snapshot. UTC and coordinates require enabled
-GPS, a recognized 2D/3D fix, and valid fields; UTC has no system-clock fallback.
+During [fix stabilization](gps_service.md#fix-stabilization), GPS details can
+show `Fix: NoFix` alongside satellite count and HDOP. Latitude, longitude and
+session UTC show `--` until GPS is enabled, the cached fix is 2D or 3D and
+the corresponding fields are valid. UTC has no system-clock fallback.
 Zero satellites is valid. HDOP must be finite and positive, using scientific
 notation at 10000 or above to fit the row.
 

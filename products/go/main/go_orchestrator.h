@@ -261,9 +261,6 @@ private:
   /// Post-paint dwell for the STA bring-up result Info frame (Connected!
   /// on success, "Wi-Fi failed" on failure) before leaving the page.
   static constexpr uint32_t STA_RESULT_HOLD_MS = 1000;
-  /// GPS posting cadence while the live GPS test screen is open, so it
-  /// refreshes ~1 Hz. Restored to the settings cadence on exit.
-  static constexpr uint32_t GPS_TEST_POSTING_INTERVAL_MS = 1000;
   /// Back-LED green breathe period for the GPS-fix acquired cue.
   static constexpr uint32_t GPS_TEST_FIX_BREATHE_MS = 2000;
   /// Live accelerometer test poll cadence (~2 Hz X/Y/Z refresh).
@@ -466,14 +463,12 @@ private:
   /// Drive the actuator for the current step and push its prompt view.
   void drive_peripheral_actuator();
 
-  /// Enter the live GPS test: reset the TTFF timer, ungate the receiver if
-  /// settings leave GPS inactive, speed up posting for a ~1 Hz refresh, render.
+  /// Enter diagnostic mode, reset TTFF and activate the receiver if needed.
   void start_gps_test();
   /// Open and start the GPS test unless it is already open or another live
   /// hardware test owns the UI.
   void trigger_gps_test();
-  /// Leave the GPS test: restore the settings posting cadence and reconcile the
-  /// receiver against settings (stop it if the test ungated it).
+  /// Leave diagnostic mode and restore tracking data or deactivate GPS.
   void finish_gps_test();
 
   /// Request unfiltered readings from the worker, classify the first sample,

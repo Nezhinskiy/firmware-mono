@@ -44,7 +44,7 @@ lifecycle, task boundaries, and integration with the orchestrator.
 
 | Characteristic | Operations | Firmware Responsibility | Client Contract |
 |---|---|---|---|
-| Measures | Read, Notify | Publish raw, field-validated sensor/GPS data | [Measures](../go_ble_client.md#5-measures-characteristic) |
+| Measures | Read, Notify | Publish raw sensor readings and the current GPS snapshot | [Measures](../go_ble_client.md#5-measures-characteristic) |
 | Status | Read, Notify | Keep a full snapshot and publish selected transition deltas | [Status](../go_ble_client.md#6-status-characteristic) |
 | Config | Read, Write, Notify | Preserve the readable settings snapshot while dispatching settings and commands | [Config](../go_ble_client.md#7-config-characteristic) |
 | History | Write, Notify | Export raw route records with selective retransmission | [History](../go_ble_client.md#8-history-characteristic) |
@@ -222,7 +222,10 @@ stack state so a bonded reconnect does not depend on a cached event. See the
 
 ### Snapshot and Notification Ownership
 
-The orchestrator publishes raw sensor and GPS data through `notify_measures()`.
+The orchestrator publishes raw sensor readings and its cached GPS snapshot
+through `notify_measures()`. See [GPS field rules](../go_ble_client.md#gps-field-rules)
+for payload behavior and [diagnostic mode](gps_service.md#diagnostic-mode)
+for the GPS Test exception.
 The stored characteristic remains readable even without a subscriber. Status
 and Config each have a full Read snapshot and separate notification deltas;
 command results and disconnect notices must not overwrite those snapshots.

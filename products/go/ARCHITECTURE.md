@@ -305,7 +305,9 @@ a separate timer producer task.
 | Event Family | Data Crossing the Boundary | Orchestrator Responsibility |
 |---|---|---|
 | `SensorDataReady`, PM boundary events | Raw measures plus Scheduled/Refresh origin; PM lifecycle completion | Forward completions to SensorLifecycle and publish measurement results |
-| `GpsFixUpdate`, `ShakeDetected` | Fix snapshot or detection timestamp | Update GPS state or admit a manual refresh |
+| `GpsFixUpdate`, `GpsDiagnosticFix` | Tracking or diagnostic position snapshot | Update the shared GPS cache, accepting diagnostic events only on GPS Test |
+| `GpsTimeSynced` | UTC and retained monotonic time | Apply route time correction independently of position availability |
+| `ShakeDetected` | Detection timestamp | Admit a manual refresh |
 | `InputPress` | Classified input source and gesture | Apply lock/setup gates, then route to UIManager |
 | BLE connection, pairing, Config, and History events | Connection/authentication data or a pending-buffer signal | Own onboarding, settings changes, commands, and export |
 | Wi-Fi and provisioning events | Connectivity state, IP, or pending provisioning request | Coordinate radio ownership, setup screens, cloud, and local endpoint |
@@ -326,7 +328,7 @@ live in [`go_events.h`](main/go_events.h); timer gates and dispatch rules live i
 |---|---|---|
 | Orchestrator | Connectivity, lock, tracking, settings, power policy, and lifecycle | Receives events and invokes service commands |
 | Sensor producer | SensorManager acquisition, gas sampling, PM preparation, diagnostics | `SensorDataReady`, PM boundary events, calibration/test results |
-| GPS worker | Receiver acquisition and timed sleep | Protected latest fix and `GpsFixUpdate` |
+| GPS worker | Receiver acquisition, fix stabilization and timed sleep | Filtered tracking snapshot, fix events and clock sync |
 | Input worker | Debounce and classify buttons/touch | `InputPress` |
 | Accelerometer worker | V1 interrupt capture and both boards' diagnostics | `ShakeDetected` and synchronous diagnostic requests |
 | NimBLE host | Connection, authentication, and characteristic callbacks | Pending write buffers plus BLE events |
@@ -350,8 +352,9 @@ cadence, including during PM preparation after startup. The timer fast path
 does not retain the gas algorithm across deep sleep and uses raw gas placeholders
 instead. See [Timer-Wake Fast Path](docs/sensor_producer.md#timer-wake-fast-path).
 
-During interactive operation, GpsService owns receiver access, the latest fix,
-and time synchronization. Boot paths use the board's driver directly for
+During interactive operation, GpsService owns receiver access,
+[fix stabilization](docs/gps_service.md#fix-stabilization) and time synchronization.
+Recording can begin before a position qualifies. Boot paths use the board's driver directly for
 [sleep requests](docs/gps_service.md#fast-path-sleep-probing).
 Inactive receiver sleep has its own deadline. Requesting GPS
 does not necessarily make it available immediately. AccelService owns both V1

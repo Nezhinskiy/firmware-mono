@@ -97,6 +97,14 @@ Start can silently restart Go to wake it; a connected app must reconnect.
 GPS On When Tracking is the default and keeps GPS running while recording or
 paused. Selecting Always Off permits recording without location.
 
+When tracking starts or the GPS signal returns, Go gives the signal time to
+settle. Go keeps recording air quality during the wait. Those readings stay
+in the route without a location. The GPS icon appears on Home when Go is
+ready to add locations to new readings.
+
+Keep **GPS Test** closed while recording a route. Opening it can add less
+accurate locations to the route before the signal settles.
+
 The device also keeps a short temporary measurement history for on-device charts.
 This chart data is separate from the persistent route log.
 

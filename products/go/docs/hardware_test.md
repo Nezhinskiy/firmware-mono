@@ -168,16 +168,17 @@ GPS sleep is suppressed so a fresh receiver can be tested without restarting or
 changing the saved GPS setting. Acquisition still waits for any pre-existing
 receiver sleep deadline; see [GPS Service](gps_service.md#sleep-policy).
 
-`start_gps_test()` starts a TTFF timer from screen entry, ungates the receiver
-if settings leave GPS inactive, and speeds posting to 1 Hz. Refresh is
-event-driven: `on_gps_fix()` re-renders on each `GpsFixUpdate` while the screen
-is open. TTFF latches on the first valid fix and freezes; a green breathing back
-LED marks the fix. The screen shows TTFF (`mm:ss`), fix type, satellites, HDOP,
-latitude/longitude, and UTC. On exit the posting cadence and back LED are
-restored. If settings no longer require acquisition, the orchestrator applies
-the inactive-GPS policy: sleep maintenance normally, or worker shutdown during
-manufacturing or before onboarding. Existing receiver sleep can delay the first fix; TTFF includes
-that wait.
+`start_gps_test()` activates the receiver if needed and requests
+[diagnostic mode](gps_service.md#diagnostic-mode). The screen refreshes on
+`GpsDiagnosticFix` events at about 1 Hz. It shows time to first fix (TTFF,
+`mm:ss`), fix type, satellites, HDOP, latitude, longitude and UTC. TTFF starts
+at screen entry, includes any receiver sleep wait and freezes at the first
+valid fix without waiting for tracking stabilization. The back LED breathes green.
+
+Opening GPS Test during recording can put unfiltered coordinates in route
+points and live BLE measurements. Leaving the screen, including by locking,
+restores normal GPS output and the selected back LED indication. If tracking
+does not need GPS, the receiver returns to its [inactive policy](gps_service.md#sleep-policy).
 
 A cloud Fetch response can set `gpsTestRequested: true`, or a Local API client
 can call `POST /api/v1/actions/test-gps`, to open this screen without manual
